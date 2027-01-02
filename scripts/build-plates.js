@@ -2,21 +2,10 @@ const fs = require('fs');
 const turf = require('@turf/turf');
 const { featureCollection, polygon } = require('@turf/helpers');
 
-function cellPoly(lon, lat, dLon, dLat, jitter) {
-  const j = () => (Math.random() - 0.5) * jitter;
-  const x0 = lon + j(), x1 = lon + dLon + j();
-  const y0 = lat + j(), y1 = lat + dLat + j();
-  return polygon([[
-    [x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]
-  ]]);
-}
-
 (async () => {
   const world = JSON.parse(fs.readFileSync('world_countries_simplified.geojson', 'utf8'));
   const plates = [];
-
-  const STEP = 0.15;
-  const JITTER = 0.06;
+  const STEP = 0.3;
   let pid = 0;
 
   for (const country of world.features || []) {
@@ -26,23 +15,19 @@ function cellPoly(lon, lat, dLon, dLat, jitter) {
 
     for (let lon = minX; lon < maxX; lon += STEP) {
       for (let lat = minY; lat < maxY; lat += STEP) {
-        const cell = cellPoly(lon, lat, STEP, STEP, JITTER);
-        const center = turf.centerOfMass(cell);
-        try {
-          if (!turf.booleanPointInPolygon(center, country)) continue;
-        } catch (e) { continue; }
-        const clip = turf.intersect(turf.featureCollection([cell, country]));
-        if (!clip) continue;
-        const areaKm2 = turf.area(clip) / 1e6;
-        if (areaKm2 < 20) continue;
+        const cell = polygon([[
+          [lon, lat], [lon + STEP, lat], [lon + STEP, lat + STEP], [lon, lat + STEP], [lon, lat]
+        ]]);
+        const center = [lon + STEP / 2, lat + STEP / 2];
+        if (!turf.booleanPointInPolygon(center, country)) continue;
         pid++;
-        clip.properties = {
+        cell.properties = {
           plate_id: 'PL' + pid,
           adm0_a3: code,
           plate_name: country.properties?.NAME || country.properties?.name || 'Плита',
-          total_area: Math.round(areaKm2)
+          total_area: Math.round(turf.area(cell) / 1e6)
         };
-        plates.push(clip);
+        plates.push(cell);
       }
     }
   }
